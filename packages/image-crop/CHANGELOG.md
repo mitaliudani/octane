@@ -1,5 +1,15 @@
 # @octanejs/image-crop
 
+## 0.0.54
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+
 ## 0.0.53
 
 ### Patch Changes

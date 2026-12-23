@@ -1,5 +1,27 @@
 # octane
 
+## 0.45.0
+
+### Minor Changes
+
+- 2a07c1f: Wait for the feed source to confirm a cursorless subscription before refreshing
+  covered reads on reconnect. When the requested cursor is null, handlers and
+  custom listeners must now send `{ cursor }` (with replay) or `{}` (without
+  replay) as soon as they can deliver subsequent changes. Custom WebSocket
+  decoders must forward that acknowledgment even on a quiet feed.
+- aa8f075: Replace a lost app-supplied connection with `replica.reconnect(next)`.
+  Pass a promise for a verified port bound to the same account. The replica
+  keeps confirmed values and resumes reads and feeds without replaying writes.
+  Use `onOwnerLost` to start replacement when Octane detects a failed heartbeat.
+- e940942: Add `compiler.strongImports`, which checks imported functions that a Strong
+  component or hook calls during render. A call that reaches a clock, randomness,
+  or a browser global in application source is reported at the call, with the line
+  it reaches. Packages stay trusted. It is off by default and does not change compiled
+  output.
+- b145de1: `compiler.strongImports` now follows imports that an alias resolves to application
+  source, such as `@/format`. Vite, Rspack, and Rsbuild builds use the bundler's own
+  resolver, and `octane analyze` reads `paths` from `tsconfig.json`.
+
 ## 0.44.1
 
 ### Patch Changes

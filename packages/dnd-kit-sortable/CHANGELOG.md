@@ -1,5 +1,17 @@
 # @octanejs/dnd-kit-sortable
 
+## 0.0.30
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+  - @octanejs/dnd-kit-core@0.0.30
+  - @octanejs/dnd-kit-utilities@0.0.30
+
 ## 0.0.29
 
 ### Patch Changes

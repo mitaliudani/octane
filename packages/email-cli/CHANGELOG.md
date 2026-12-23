@@ -1,5 +1,16 @@
 # @octanejs/email-cli
 
+## 0.0.48
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+  - @octanejs/email@0.0.48
+
 ## 0.0.47
 
 ### Patch Changes

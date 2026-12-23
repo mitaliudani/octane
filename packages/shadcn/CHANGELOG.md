@@ -1,5 +1,20 @@
 # @octanejs/shadcn
 
+## 0.0.90
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+  - @octanejs/aria@0.0.95
+  - @octanejs/base-ui@0.3.10
+  - @octanejs/lucide@0.1.91
+  - @octanejs/radix@0.1.99
+  - @octanejs/sonner@0.1.92
+
 ## 0.0.89
 
 ### Patch Changes

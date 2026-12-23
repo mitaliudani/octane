@@ -1,5 +1,16 @@
 # @octanejs/codemod
 
+## 0.2.43
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+  - @octanejs/cli@0.5.0
+
 ## 0.2.42
 
 ### Patch Changes

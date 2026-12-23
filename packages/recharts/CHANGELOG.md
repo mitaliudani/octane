@@ -1,5 +1,16 @@
 # @octanejs/recharts
 
+## 0.1.97
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+  - @octanejs/redux@0.1.94
+
 ## 0.1.96
 
 ### Patch Changes

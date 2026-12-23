@@ -1,5 +1,15 @@
 # @octanejs/mdx
 
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies [2a07c1f]
+- Updated dependencies [aa8f075]
+- Updated dependencies [e940942]
+- Updated dependencies [b145de1]
+  - octane@0.45.0
+
 ## 0.2.9
 
 ### Patch Changes

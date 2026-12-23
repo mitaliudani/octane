@@ -1666,6 +1666,188 @@ export function useChoice(first: boolean) {
 			});
 		});
 
+		it.each([
+			[
+				'a constant that skips the impure branch',
+				'export function useApply() { return (live: boolean) => (live ? Date.now() : 0); }',
+				'const apply = useApply(); apply(false);',
+				null,
+			],
+			[
+				'a constant that takes the impure branch',
+				'export function useApply() { return (live: boolean) => (live ? Date.now() : 0); }',
+				'const apply = useApply(); apply(true);',
+				IMPURE,
+			],
+			[
+				'a setter the caller passes',
+				'export function useApply() { return (update: (value: boolean) => void) => { update(true); }; }',
+				'const apply = useApply(); const [, setOn] = useState(false); apply(setOn);',
+				RENDER_UPDATE,
+			],
+			[
+				'a snapshot the caller passes',
+				'export function useApply() { return (items: number[]) => { items.push(1); }; }',
+				'const apply = useApply(); const [items] = useState<number[]>([]); apply(items);',
+				'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
+			],
+		])('checks %s on a returned function as it does in one file', (_name, hook, setup, code) => {
+			project({ 'src/hooks.ts': `import { useState } from 'octane';\n${hook}\n` }, (root) => {
+				const body = `import { useState } from 'octane';\n${view(`${setup} const value = 1;`)}`;
+				const same = failure(
+					root,
+					`import { useState } from 'octane';\n${hook}\n${view(`${setup} const value = 1;`)}`.replaceAll(
+						'export ',
+						'',
+					),
+				);
+				const imported = failure(root, `import { useApply } from './hooks';\n${body}`);
+				expect(same?.code ?? null).toBe(code);
+				expect(imported?.code ?? null).toBe(code);
+			});
+		});
+
+		it.each([
+			[
+				'an immediate call',
+				'export function useUpdate() { const [, set] = useState(false); return () => set(true); }',
+				'useUpdate()();',
+				RENDER_UPDATE,
+			],
+			[
+				'an immediate callback',
+				'export function useRead() { return () => Date.now(); }',
+				'const value = props.list.map(useRead()).length;',
+				IMPURE,
+			],
+		])('checks %s of an imported hook as it does in one file', (_name, hook, setup, code) => {
+			project({ 'src/hooks.ts': `import { useState } from 'octane';\n${hook}\n` }, (root) => {
+				const props = setup.includes('list') ? 'at: number; list: number[]' : 'at: number';
+				const app = (source: string) =>
+					failure(root, source.replace('at: number', props))?.code ?? null;
+				const local = view(setup.includes('value') ? setup : `${setup} const value = 1;`);
+				const name = setup.includes('useRead') ? 'useRead' : 'useUpdate';
+				expect(
+					app(`import { useState } from 'octane';\n${hook}\n${local}`.replaceAll('export ', '')),
+				).toBe(code);
+				expect(
+					app(`import { useState } from 'octane';\nimport { ${name} } from './hooks';\n${local}`),
+				).toBe(code);
+			});
+		});
+
+		it.each([
+			[
+				'flushSync',
+				"import { flushSync } from 'octane';\nexport function useCommit() { return () => { flushSync(() => {}); }; }\n",
+				'useCommit',
+				'const commit = useCommit(); commit();',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'a ref write',
+				"import { useRef } from 'octane';\nexport function useTouch() { const ref = useRef(0); return () => { ref.current = 1; }; }\n",
+				'useTouch',
+				'const touch = useTouch(); touch();',
+				'OCTANE_STRONG_RENDER_REF_WRITE',
+			],
+			[
+				'a ref read',
+				"import { useRef } from 'octane';\nexport function useTouch() { const ref = useRef(0); return () => ref.current; }\n",
+				'useTouch',
+				'const touch = useTouch(); const value = touch();',
+				'OCTANE_STRONG_RENDER_REF_READ',
+			],
+			[
+				'flushSync in cleanup',
+				"import { flushSync } from 'octane';\nexport function useCommit() { return () => { flushSync(() => {}); }; }\n",
+				'useCommit',
+				'const commit = useCommit(); useEffect(() => () => { commit(); });',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'a state update inside derived$',
+				"import { useState } from 'octane';\nexport function useToggle() { const [, setOn] = useState(false); return () => setOn(true); }\n",
+				'useToggle',
+				'const toggle = useToggle(); const value$ = derived$(() => { toggle(); return 1; }); const value = value$.get();',
+				'OCTANE_STRONG_DERIVED_WRITE',
+			],
+		])(
+			'checks %s in a returned function as it does in one file',
+			(_name, hook, name, setup, code) => {
+				project({ 'src/hooks.ts': hook }, (root) => {
+					const header = `${setup.includes('useEffect') ? "import { useEffect } from 'octane';\n" : ''}${setup.includes('derived$') ? "import { derived$ } from 'octane/signals';\n" : ''}`;
+					const body = setup.includes('const value') ? setup : `${setup} const value = 1;`;
+					const same = failure(root, `${header}${hook}${view(body)}`.replaceAll('export ', ''));
+					const imported = failure(
+						root,
+						`${header}import { ${name} } from './hooks';\n${view(body)}`,
+					);
+					expect(same?.code ?? null).toBe(code);
+					expect(imported?.code ?? null).toBe(code);
+				});
+			},
+		);
+
+		it('reports a closed-over snapshot write when a returned function runs', () => {
+			const hook =
+				"import { useState } from 'octane';\nexport function useMutate() { const [items] = useState<number[]>([]); return () => { items.push(1); }; }\n";
+			project({ 'src/hooks.ts': hook }, (root) => {
+				const body = view('const mutate = useMutate(); mutate(); const value = 1;');
+				// The function is also visited where it is created, outside render, so that
+				// mutation is the same-file diagnostic. The call itself is a render mutation.
+				expect(failure(root, `${hook}${body}`.replaceAll('export ', ''))?.code).toBe(
+					'OCTANE_STRONG_SNAPSHOT_MUTATION',
+				);
+				expect(failure(root, `import { useMutate } from './hooks';\n${body}`)?.code).toBe(
+					'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
+				);
+			});
+		});
+
+		it.each([
+			['either import', 'props.at > 0 ? read : format', IMPURE],
+			['an import beside a local function', 'props.at > 0 ? read : () => 0', IMPURE],
+			['the import a constant skips', 'false ? read : () => 0', null],
+			['the import a constant takes', 'true ? read : () => 0', IMPURE],
+			['an import on the right of &&', 'props.at && read', IMPURE],
+			['only the right of &&', 'read && (() => 0)', null],
+		])('follows %s passed as a callback', (_name, callback, code) => {
+			const read =
+				'export const read = () => Date.now();\nexport const format = () => Math.random();\n';
+			project({ 'src/read.ts': read }, (root) => {
+				const setup = `const value = props.list.map(${callback}).length;`;
+				const body = view(setup).replace('at: number', 'at: number; list: number[]');
+				const same = failure(root, `${read}${body}`.replaceAll('export ', ''));
+				const imported = failure(root, `import { format, read } from './read';\n${body}`);
+				expect(same?.code ?? null).toBe(code);
+				expect(imported?.code ?? null).toBe(code);
+			});
+		});
+
+		it('keeps a setter that a cycled import forwards', () => {
+			project(
+				{
+					'src/a.ts':
+						"import { useState } from 'octane';\nimport { useB } from './b';\n" +
+						'export function useA() { const [, set] = useState(false); useB(); return set; }\n',
+					'src/b.ts': "import { useA } from './a';\nexport function useB() { return useA(); }\n",
+				},
+				(root) => {
+					const code = (setup: string) =>
+						failure(
+							root,
+							`import { useA } from './a';\nimport { useB } from './b';\n${view(`${setup} const value = 1;`)}`,
+						)?.code ?? null;
+					expect(code('const set = useB(); set(true);')).toBe(RENDER_UPDATE);
+					// useA is checked first, so useB's answer is formed while useA is unfinished.
+					expect(code('const setA = useA(); const set = useB(); set(true); setA;')).toBe(
+						RENDER_UPDATE,
+					);
+				},
+			);
+		});
+
 		it('names what a returned callback reaches, through every module that passes it on', () => {
 			project(
 				{

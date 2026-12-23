@@ -811,6 +811,10 @@ export function createImportedCallCheck({
 	/** @type {Map<string, ReturnType<ImportedCall>>} */
 	const results = new Map();
 	let depth = 0;
+	// Set while a call reads an export whose return is not finished. Distinct from
+	// `NOTHING`, which is a completed answer that happens to return nothing.
+	let sawCycle = false;
+	const PENDING = { found: [], returned: null };
 	/** @returns {ReturnType<ImportedCall>} */
 	const check = (request, imported, args, importer) => {
 		const origin = originOf([request, imported], importer);
@@ -818,9 +822,13 @@ export function createImportedCallCheck({
 		const { absolute, name } = origin;
 		const key = `${absolute}\0${name}\0${args === null ? '...' : args.map(argumentKey).join()}`;
 		const known = results.get(key);
-		if (known !== undefined) return known;
-		// A call back into one being checked adds nothing to it.
-		results.set(key, NOTHING);
+		if (known !== undefined) {
+			// A call back into one being checked adds nothing to it, and the
+			// return it would forward is not known yet.
+			if (known === PENDING) sawCycle = true;
+			return known === PENDING ? NOTHING : known;
+		}
+		results.set(key, PENDING);
 		const module = moduleAt(absolute);
 		depth++;
 		let result = NOTHING;
@@ -837,9 +845,13 @@ export function createImportedCallCheck({
 		} finally {
 			depth--;
 		}
-		// Inside a cycle a result can lack what only its caller reaches. The
-		// outermost call saw everything, so only its result outlives a finding.
-		if (depth === 0 && result.found.length > 0) results.clear();
+		// Inside a cycle a result can lack what only its caller reaches, including
+		// the setter or function that caller returns. The outermost call saw
+		// everything, so only its result outlives a finding or a cycle.
+		if (depth === 0 && (result.found.length > 0 || sawCycle)) {
+			results.clear();
+			sawCycle = false;
+		}
 		results.set(key, result);
 		return result;
 	};

@@ -1563,10 +1563,17 @@ export function useToggle(start = false) {
   const maybe = (update: boolean) => { if (update) setOn(true); };
   const add = (list: number[]) => { list.push(1); };
   const commit = () => { flushSync(() => {}); };
+  const commitEvent = useEffectEvent(() => { flushSync(() => {}); });
   const peek = () => box.current;
   const poke = () => { box.current = 1; };
   const tick = () => { count = 1; };
-  return { on, setOn, getOn, begin, toggle, open, event, read, later, measure, maybe, add, commit, peek, poke, tick };
+  const callSet = (set: (value: boolean) => void) => { set(true); };
+  const callState = ([, set]: [boolean, (value: boolean) => void]) => { set(true); };
+  const callGet = (get: () => boolean) => { get(); };
+  const readBox = (ref: { current: number }) => ref.current;
+  const writeBox = (ref: { current: number }) => { ref.current = 1; };
+  const edit = (item: { n: number }) => { item.n = 1; };
+  return { on, setOn, getOn, begin, toggle, open, event, read, later, measure, maybe, add, commit, commitEvent, peek, poke, tick, callSet, callState, callGet, readBox, writeBox, edit };
 }
 export function usePair() { return useState(0); }
 export function useItems() { return useState<number[]>([]); }
@@ -1653,6 +1660,31 @@ export function useChoice(first: boolean) {
 				'OCTANE_STRONG_FLUSH_SYNC',
 			],
 			[
+				'flushSync in one cleanup branch',
+				'const { commit } = useToggle(); useEffect(() => (props.at > 1 ? commit : () => {}));',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'flushSync in a cleanup chosen with &&',
+				'const { commit } = useToggle(); useEffect(() => (props.at > 1 && commit) || (() => {}));',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'flushSync from a stored cleanup choice',
+				'const { commit } = useToggle(); const dispose = props.at > 1 ? commit : () => {}; useEffect(() => dispose);',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'flushSync from an Effect Event cleanup',
+				'const { commitEvent } = useToggle(); useEffect(() => commitEvent);',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
+				'flushSync in a guarded cleanup branch',
+				'const { commit } = useToggle(); useEffect(() => { const timer = setInterval(() => {}, 1000); if (props.at > 1) return props.at > 1 ? commit : () => clearInterval(timer); return () => clearInterval(timer); });',
+				'OCTANE_STRONG_FLUSH_SYNC',
+			],
+			[
 				'flushSync in an event',
 				'const { commit } = useToggle(); const click = () => commit(); click;',
 				null,
@@ -1661,6 +1693,36 @@ export function useChoice(first: boolean) {
 				'a ref read in render',
 				'const { peek } = useToggle(); peek();',
 				'OCTANE_STRONG_RENDER_REF_READ',
+			],
+			[
+				'a passed setter',
+				'const { callSet } = useToggle(); const [, setOn] = useState(false); callSet(setOn);',
+				RENDER_UPDATE,
+			],
+			[
+				'a passed state tuple',
+				'const { callState } = useToggle(); const state = useState(false); callState(state);',
+				RENDER_UPDATE,
+			],
+			[
+				'a passed getter',
+				'const { callGet } = useToggle(); const [, , getOn] = useState(false); callGet(getOn);',
+				'OCTANE_STRONG_RENDER_STATE_GETTER_CALL',
+			],
+			[
+				'a passed ref read',
+				'const { readBox } = useToggle(); const box = useRef(0); readBox(box);',
+				'OCTANE_STRONG_RENDER_REF_READ',
+			],
+			[
+				'a passed ref write',
+				'const { writeBox } = useToggle(); const box = useRef(0); writeBox(box);',
+				'OCTANE_STRONG_RENDER_REF_WRITE',
+			],
+			[
+				'a passed prop',
+				'const { edit } = useToggle(); edit(props);',
+				'OCTANE_STRONG_RENDER_PROP_MUTATION',
 			],
 			[
 				'a ref write in render',
@@ -1755,7 +1817,7 @@ export function useChoice(first: boolean) {
 				);
 				const imported = failure(
 					root,
-					`import { useEffect, useState } from 'octane';\nimport { derived$ } from 'octane/signals';\nimport { useChoice, useItems, useOpen, usePair, useToggle } from './hooks';\n${body}`,
+					`import { useEffect, useRef, useState } from 'octane';\nimport { derived$ } from 'octane/signals';\nimport { useChoice, useItems, useOpen, usePair, useToggle } from './hooks';\n${body}`,
 				);
 				expect(same?.code ?? null).toBe(code);
 				expect(imported?.code ?? null).toBe(code);

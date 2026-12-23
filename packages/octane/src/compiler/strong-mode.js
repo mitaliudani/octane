@@ -5405,13 +5405,17 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 				return { functions: [] };
 		}
 		const callback = callableValue(value, scope);
-		if (callback?.kind === 'imported-callback') return { functions: null };
+		// Resource tracking cannot scan another module's function, but cleanup still
+		// runs it, including when a choice or a guard narrows to that function.
+		if (callback?.kind === 'imported-callback') return { functions: null, cleanups: [callback] };
 		if (callback === null) {
 			return { functions: staticExpressionValue(value, scope) === UNKNOWN_VALUE ? null : [] };
 		}
+		const cleanups = [];
 		return {
 			value,
-			functions: cleanupFunctions(callback, []),
+			functions: cleanupFunctions(callback, [], cleanups),
+			cleanups,
 			nullable:
 				callback.kind === 'callback-choice' && callback.complete && callback.value !== TRUTHY_VALUE,
 			opaque:
@@ -5425,9 +5429,12 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 		// Async callbacks return a Promise, even when their resolved value is a function.
 		if (currentFunctionIsAsync) return;
 		const describe = (live, known) => describeCleanup(argument, scope, live, known);
-		const { functions, value } = effectPolicy.cleanup(currentEffect, describe, argument);
-		const returned = callableValue(argument, scope);
-		const cleanups = returned?.kind === 'imported-callback' ? [returned] : functions;
+		const {
+			functions,
+			value,
+			cleanups: described,
+		} = effectPolicy.cleanup(currentEffect, describe, argument);
+		const cleanups = described ?? functions;
 		if (!cleanups?.length) return;
 		// Cleanup is a lifecycle callback of the commit, so flushSync is checked
 		// there. Its state updates stay valid, as in an event handler, so it gets
@@ -5441,11 +5448,15 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 		}
 	}
 
-	function cleanupFunctions(value, functions) {
-		if (value?.kind === 'callback') functions.push(value);
+	function cleanupFunctions(value, functions, cleanups) {
+		if (value?.kind === 'callback') {
+			functions.push(value);
+			cleanups.push(value);
+		} else if (value?.kind === 'imported-callback') cleanups.push(value);
 		else if (value?.kind === 'callback-choice') {
-			for (const callback of value.values) cleanupFunctions(callback, functions);
-		} else if (value?.kind === 'effect-event') cleanupFunctions(value.callback, functions);
+			for (const callback of value.values) cleanupFunctions(callback, functions, cleanups);
+		} else if (value?.kind === 'effect-event')
+			cleanupFunctions(value.callback, functions, cleanups);
 		return functions;
 	}
 
@@ -7348,18 +7359,34 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 	}
 
 	/**
+	 * What an argument of a returned function proves in the module that defined
+	 * it. Constants still select branches. A snapshot, tuple, ref, setter, or
+	 * getter keeps its kind so the same checks run as for a local helper; the
+	 * importer's state identity does not.
+	 */
+	function returnedParameter(value) {
+		if (value?.kind === 'snapshot') return { kind: 'snapshot', array: value.array };
+		if (value?.kind === 'state-tuple') {
+			return {
+				kind: 'state-tuple',
+				snapshot: { kind: 'snapshot', array: value.snapshot.array },
+				setter: value.setter?.signal ? SIGNAL_SETTER_BINDING : { kind: 'setter' },
+				getter: STATE_GETTER_BINDING,
+			};
+		}
+		if (value?.kind === 'ref') return { kind: 'ref' };
+		if (value?.kind === 'setter') return value.signal ? SIGNAL_SETTER_BINDING : { kind: 'setter' };
+		if (value?.kind === 'getter') return STATE_GETTER_BINDING;
+		if (value === HELPER_PROP_BINDING) return value;
+		return exportedParameter(exportedArguments([value])[0]);
+	}
+
+	/**
 	 * What a function this module returned reaches where an importer runs it.
 	 * `caller` is the importer's state there, with `ref` null outside effects.
 	 */
 	function runReturned(callback, phase, args, { ref, ...caller }) {
-		const parameters =
-			args &&
-			exportedArguments(args).map((argument, index) => {
-				const value = args[index];
-				// Only the importer knows the state itself.
-				if (value?.kind === 'snapshot') return { kind: 'snapshot', array: value.array };
-				return value === HELPER_PROP_BINDING ? value : exportedParameter(argument);
-			});
+		const parameters = args?.map(returnedParameter);
 		return exportedFindingsOf(RETURNED_CODES, () => {
 			({
 				insidePureCallback,

@@ -1874,6 +1874,14 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 	/** `reached` is the finding in another module that an imported call leads to. */
 	function report(code, node, message, suggestions = [], severity = 'error', reached = null) {
 		if (exportedFindings !== null) {
+			// Returned functions collect the updater code. A called export does not.
+			if (insidePureCallback) {
+				const pure = statePolicy.pureDiagnostic(code);
+				if (pure !== null && exportedCodes.has(pure.code)) {
+					code = pure.code;
+					message = pure.message;
+				}
+			}
 			if (exportedCodes.has(code) && !exportedFindings.some((finding) => finding.code === code)) {
 				exportedFindings.push({
 					code,
@@ -4238,7 +4246,7 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 		}
 		const parent = snapshotBinding(node.object, scope);
 		if (parent === null) return null;
-		if (!parent.state) return SNAPSHOT_BINDING;
+		// A literal shape proves nested mutators without the owning state's identity.
 		return (
 			(parent.shape == null
 				? null
@@ -5550,6 +5558,7 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 		} else if (value?.kind === 'imported-callback') {
 			const found = value.module.run(value.callback, phase, args, {
 				ref: currentEffect && currentEffect.ref === true,
+				hookOf: stateHook,
 				insidePureCallback,
 				insideDerivedCallback,
 				currentFunctionChecksImpureCalls,
@@ -7354,7 +7363,9 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 	 * What a function this module returned reaches where an importer runs it.
 	 * `caller` is the importer's state there, with `ref` null outside effects.
 	 */
-	function runReturned(callback, phase, args, { ref, ...caller }) {
+	function runReturned(callback, phase, args, { ref, hookOf, ...caller }) {
+		// The other module names the hook. This module must not keep its state.
+		const hookKind = (value) => value.hook ?? (value.state ? hookOf(value.state) : undefined);
 		const parameters =
 			args &&
 			exportedArguments(args).map((argument, index) => {
@@ -7364,12 +7375,16 @@ export function analyzeStrongMode(ast, source, filename, options = {}) {
 					case 'snapshot':
 						return { kind: 'snapshot', array: value.array };
 					case 'setter':
-						return { kind: 'setter', signal: value.signal };
+						return { kind: 'setter', signal: value.signal, hook: hookKind(value) };
 					case 'state-tuple':
 						return {
 							kind: 'state-tuple',
-							snapshot: { kind: 'snapshot', array: value.snapshot.array },
-							setter: { kind: 'setter' },
+							snapshot: {
+								kind: 'snapshot',
+								array: value.snapshot.array,
+								shape: value.snapshot.shape,
+							},
+							setter: { kind: 'setter', hook: hookKind(value.setter) },
 							getter: value.getter,
 						};
 					case 'ref':

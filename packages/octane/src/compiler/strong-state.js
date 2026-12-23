@@ -163,8 +163,11 @@ export function createStrongStatePolicy(api) {
 	}
 
 	// A signal setter belongs to no state, so only callers that accept it opt in.
+	// A setter from another module keeps its hook kind in place of that state.
 	function setterValues(value, signals = false) {
-		if (value?.kind === 'setter') return value.state || (signals && value.signal) ? [value] : [];
+		if (value?.kind === 'setter') {
+			return value.state || (signals && (value.signal || value.hook)) ? [value] : [];
+		}
 		if (value?.kind === 'callback-choice') {
 			return value.values.flatMap((choice) => setterValues(choice, signals));
 		}
@@ -231,7 +234,7 @@ export function createStrongStatePolicy(api) {
 			return setterValues(callableValue(callee, scope), true).filter((setter) => {
 				// A signal's functional update can replay over a held transition too.
 				if (setter.signal) return true;
-				const hook = hookOf(setter.state);
+				const hook = setter.hook ?? (setter.state ? hookOf(setter.state) : null);
 				return hook === 'useState' || hook === 'useLinkedState';
 			});
 		},

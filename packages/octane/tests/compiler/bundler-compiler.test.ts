@@ -1565,12 +1565,17 @@ export function useToggle(start = false) {
   const commit = () => { flushSync(() => {}); };
   const give = (fn: any) => fn(1);
   const givePair = (pair: any) => pair[1](1);
+  const setRandom = (set: any) => set(() => Math.random());
+  const setClock = (pair: any) => pair[1](() => Date.now());
+  const fill = (pair: any) => { pair[0].set('a', 1); };
+  const admit = (pair: any) => { pair[0].add(1); };
+  const extend = (pair: any) => { pair[0].list.push(1); };
   const look = (target: { current: unknown }) => target.current;
   const name = (item: { name: string }) => { item.name = 'x'; };
   const peek = () => box.current;
   const poke = () => { box.current = 1; };
   const tick = () => { count = 1; };
-  return { on, setOn, getOn, begin, toggle, open, event, read, later, measure, maybe, add, commit, give, givePair, look, name, peek, poke, tick };
+  return { on, setOn, getOn, begin, toggle, open, event, read, later, measure, maybe, add, commit, give, givePair, setRandom, setClock, fill, admit, extend, look, name, peek, poke, tick };
 }
 export function usePair() { return useState(0); }
 export function useItems() { return useState<number[]>([]); }
@@ -1632,6 +1637,21 @@ export function useChoice(first: boolean) {
 			[
 				'a state value it mutates',
 				'const { add } = useToggle(); const [items] = useItems(); add(items);',
+				'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
+			],
+			[
+				'a Map it mutates through a tuple',
+				'const { fill } = useToggle(); const pair = useState(new Map()); fill(pair);',
+				'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
+			],
+			[
+				'a Set it mutates through a tuple',
+				'const { admit } = useToggle(); const pair = useState(new Set()); admit(pair);',
+				'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
+			],
+			[
+				'a nested array it mutates through a tuple',
+				'const { extend } = useToggle(); const pair = useState({ list: [] }); extend(pair);',
 				'OCTANE_STRONG_RENDER_SNAPSHOT_MUTATION',
 			],
 			[
@@ -1758,6 +1778,21 @@ export function useChoice(first: boolean) {
 				'OCTANE_STRONG_IMPURE_UPDATER',
 			],
 			[
+				'an impure updater on a setter it receives',
+				'const { setRandom } = useToggle(); const [n, set] = useState(0); n; setRandom(set);',
+				'OCTANE_STRONG_IMPURE_UPDATER',
+			],
+			[
+				'an impure updater on a tuple setter it receives',
+				'const { setClock } = useToggle(); const pair = useState(0); setClock(pair);',
+				'OCTANE_STRONG_IMPURE_UPDATER',
+			],
+			[
+				'a reducer dispatch it receives',
+				'const { setRandom } = useToggle(); const [, send] = useReducer((state: number) => state, 0); setRandom(send);',
+				RENDER_UPDATE,
+			],
+			[
 				'an updating callback in an updater',
 				'const { open } = useToggle(); const [n, set] = usePair(); const next = () => set((v) => { open(); return v; }); next; n;',
 				'OCTANE_STRONG_IMPURE_UPDATER',
@@ -1795,11 +1830,11 @@ export function useChoice(first: boolean) {
 			project({ 'src/hooks.ts': TOGGLE }, (root) => {
 				const same = failure(
 					root,
-					`import { derived$ } from 'octane/signals';\n${TOGGLE.replaceAll('export ', '').replace('useCallback,', 'useCallback, useEffect,')}${body}`,
+					`import { derived$ } from 'octane/signals';\n${TOGGLE.replaceAll('export ', '').replace('useCallback,', 'useCallback, useEffect,').replace('useState,', 'useReducer, useState,')}${body}`,
 				);
 				const imported = failure(
 					root,
-					`import { useEffect, useRef, useState } from 'octane';\nimport { derived$ } from 'octane/signals';\nimport { useChoice, useItems, useOpen, usePair, useToggle } from './hooks';\n${body}`,
+					`import { useEffect, useReducer, useRef, useState } from 'octane';\nimport { derived$ } from 'octane/signals';\nimport { useChoice, useItems, useOpen, usePair, useToggle } from './hooks';\n${body}`,
 				);
 				expect(same?.code ?? null).toBe(code);
 				expect(imported?.code ?? null).toBe(code);
